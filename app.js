@@ -759,3 +759,86 @@ if (gmailStatus === "connected") {
     showAuth();
   }
 })();
+
+function updateSendAccountOptions() {
+  const select = $("send-account");
+  if (!select) return;
+
+  const previous = select.value;
+
+  select.innerHTML =
+    '<option value="">Choose Gmail account</option>' +
+    gmailAccounts.map(a =>
+      `<option value="${escapeHtml(a.id)}">${escapeHtml(a.email)}</option>`
+    ).join("");
+
+  if (gmailAccounts.some(a => a.id === previous)) {
+    select.value = previous;
+  } else if (gmailAccounts.length === 1) {
+    select.value = gmailAccounts[0].id;
+  }
+}
+
+const originalRenderGmailAccounts = renderGmailAccounts;
+
+renderGmailAccounts = function () {
+  originalRenderGmailAccounts();
+  updateSendAccountOptions();
+};
+
+$("send-test-email")?.addEventListener("click", async () => {
+  const button = $("send-test-email");
+  const status = $("send-email-status");
+
+  const account_id = $("send-account").value;
+  const to = $("send-to").value.trim();
+  const subject = $("send-subject").value.trim();
+  const messageText = $("send-message").value.trim();
+
+  if (!account_id || !to || !subject || !messageText) {
+    message(status, "Complete all fields first.", true);
+    return;
+  }
+
+  if (!confirm(`Send this test email to ${to}?`)) return;
+
+  button.disabled = true;
+  button.textContent = "Sending…";
+  message(status, "Sending your test email…");
+
+  try {
+    const { data, error } = await db.auth.getSession();
+    if (error) throw error;
+
+    const token = data.session?.access_token;
+    if (!token) throw new Error("Please sign in again.");
+
+    const response = await fetch(
+      `${SUPABASE_URL}/functions/v1/gmail-send`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          apikey: SUPABASE_PUBLISHABLE_KEY,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          account_id,
+          to,
+          subject,
+          message: messageText
+        })
+      }
+    );
+
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "Email could not be sent.");
+
+    message(status, `Success! Gmail accepted the email for ${result.to}.`);
+  } catch (err) {
+    message(status, err.message || "Sending failed.", true);
+  } finally {
+    button.disabled = false;
+    button.textContent = "Send test email";
+  }
+});
