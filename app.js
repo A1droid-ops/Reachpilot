@@ -1223,3 +1223,105 @@ renderGmailAccounts = function () {
 updateAutomationCampaignSelector();
 renderAutomationAccounts();
 
+// ========================================
+// REACHPILOT — BULK EMAIL IMPORT
+// ========================================
+
+$("import-pasted-emails")?.addEventListener("click", async () => {
+  const input = $("bulk-emails");
+  const status = $("bulk-import-status");
+  const button = $("import-pasted-emails");
+
+  if (!currentUser) {
+    message(status, "Please sign in first.", true);
+    return;
+  }
+
+  const pasted = input.value.trim();
+
+  if (!pasted) {
+    message(status, "Paste your email addresses first.", true);
+    return;
+  }
+
+  // Extract email addresses from pasted text.
+  const found = pasted.match(
+    /[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?)+/g
+  ) || [];
+
+  const uniqueEmails = [...new Set(
+    found.map(email => email.toLowerCase())
+  )];
+
+  if (!uniqueEmails.length) {
+    message(status, "No valid email addresses were found.", true);
+    return;
+  }
+
+  button.disabled = true;
+  button.textContent = "Importing...";
+  message(status, `Preparing ${uniqueEmails.length} email addresses...`);
+
+  try {
+    let inserted = 0;
+    let skipped = 0;
+
+    // Process in batches to avoid oversized database requests.
+    for (let i = 0; i < uniqueEmails.length; i += 500) {
+      const batch = uniqueEmails.slice(i, i + 500);
+
+      const { data: existing, error: lookupError } = await db
+        .from("leads")
+        .select("email")
+        .eq("user_id", currentUser.id)
+        .in("email", batch);
+
+      if (lookupError) throw lookupError;
+
+      const existingSet = new Set(
+        (existing || []).map(item => item.email.toLowerCase())
+      );
+
+      const newRecords = batch
+        .filter(email => !existingSet.has(email))
+        .map(email => ({
+          user_id: currentUser.id,
+          name: email.split("@")[0],
+          email,
+          status: "New"
+        }));
+
+      skipped += batch.length - newRecords.length;
+
+      if (newRecords.length) {
+        const { error: insertError } = await db
+          .from("leads")
+          .insert(newRecords);
+
+        if (insertError) throw insertError;
+
+        inserted += newRecords.length;
+      }
+
+      message(
+        status,
+        `Importing... ${Math.min(i + 500, uniqueEmails.length)} of ${uniqueEmails.length}`
+      );
+    }
+
+    input.value = "";
+    await loadLeads();
+
+    message(
+      status,
+      `Import complete! ${inserted} new emails added. ${skipped} duplicates skipped.`
+    );
+
+  } catch (err) {
+    message(status, "Import failed: " + err.message, true);
+  } finally {
+    button.disabled = false;
+    button.textContent = "Import emails";
+  }
+});
+
