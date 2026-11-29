@@ -165,5 +165,27 @@
       <p id="global-message" class="message global-message" role="status"></p>
     </main>
   </div>
+  
+<div class="section-card">
+  <h3>Send a test email</h3>
+  <p class="muted">Send one test message using a connected Gmail account.</p>
+
+  <label for="send-account">Sender account</label>
+  <select id="send-account" required>
+    <option value="">Choose Gmail account</option>
+  </select>
+
+  <label for="send-to">Recipient email</label>
+  <input id="send-to" type="email" placeholder="your-email@example.com" required>
+
+  <label for="send-subject">Subject</label>
+  <input id="send-subject" type="text" placeholder="ReachPilot test email" required>
+
+  <label for="send-message">Message</label>
+  <textarea id="send-message" rows="5" placeholder="This is a test email from ReachPilot." required></textarea>
+
+  <button id="send-test-email" class="primary" type="button">Send test email</button>
+  <p id="send-email-status" class="message" role="status"></p>
+</div>
 </body>
 </html>
