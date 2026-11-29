@@ -150,6 +150,25 @@
       <p class="muted">Loading connected accounts...</p>
     </div>
   </div>
+       <div class="section-card">
+  <h3>Email sending controls</h3>
+  <p class="muted">Configure sending for your connected accounts.</p>
+
+  <label for="emails-per-account">Emails per account</label>
+  <input id="emails-per-account" type="number" min="1" max="100" value="10">
+
+  <label for="send-interval">Interval between emails (seconds)</label>
+  <input id="send-interval" type="number" min="30" value="60">
+
+  <div class="button-row">
+    <button id="start-campaign-sending" class="primary" type="button">Start sending</button>
+    <button id="pause-campaign-sending" class="secondary" type="button">Pause</button>
+    <button id="stop-campaign-sending" class="secondary" type="button">Stop</button>
+  </div>
+
+  <p id="automation-status" class="message" role="status">Ready to send.</p>
+  <div id="account-sending-status"></div>
+</div>
 
   <div class="section-card">
     <h3>Account safeguards</h3>
