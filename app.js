@@ -842,3 +842,384 @@ $("send-test-email")?.addEventListener("click", async () => {
     button.textContent = "Send test email";
   }
 });
+
+// ========================================
+// REACHPILOT — EMAIL CAMPAIGN AUTOMATION
+// ========================================
+
+const automation = {
+  running: false,
+  paused: false,
+  stopped: false,
+  sent: 0,
+  accountCounts: {},
+  timer: null
+};
+
+function automationStatus(text, error = false) {
+  message($("automation-status"), text, error);
+}
+
+function updateAutomationCampaignSelector() {
+  const controls = $("emails-per-account")?.closest(".section-card");
+  if (!controls) return;
+
+  let select = $("automation-campaign");
+
+  if (!select) {
+    const label = document.createElement("label");
+    label.htmlFor = "automation-campaign";
+    label.textContent = "Campaign to send";
+
+    select = document.createElement("select");
+    select.id = "automation-campaign";
+    select.innerHTML = '<option value="">Choose a saved campaign</option>';
+
+    const limitLabel = controls.querySelector('label[for="emails-per-account"]');
+
+    if (limitLabel) {
+      controls.insertBefore(label, limitLabel);
+      controls.insertBefore(select, limitLabel);
+    } else {
+      controls.prepend(select);
+      controls.prepend(label);
+    }
+  }
+
+  const previous = select.value;
+
+  select.innerHTML =
+    '<option value="">Choose a saved campaign</option>' +
+    campaigns.map(c =>
+      `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`
+    ).join("");
+
+  if (campaigns.some(c => String(c.id) === previous)) {
+    select.value = previous;
+  }
+}
+
+function renderAutomationAccounts() {
+  const container = $("account-sending-status");
+  if (!container) return;
+
+  if (!gmailAccounts.length) {
+    container.innerHTML = '<p class="muted">No connected Gmail accounts.</p>';
+    return;
+  }
+
+  container.innerHTML = `
+    <h3>Account sending status</h3>
+    ${gmailAccounts.map(account => `
+      <div class="item-card">
+        <strong>${escapeHtml(account.email)}</strong>
+        <p class="muted">
+          Sent this run: ${automation.accountCounts[account.id] || 0}
+        </p>
+      </div>
+    `).join("")}
+  `;
+}
+
+function automationWait(ms) {
+  return new Promise(resolve => {
+    automation.timer = setTimeout(resolve, ms);
+  });
+}
+
+async function waitWhilePaused() {
+  while (automation.paused && !automation.stopped) {
+    await automationWait(500);
+  }
+}
+
+function getPreviouslySent(campaignId) {
+  try {
+    return new Set(
+      JSON.parse(localStorage.getItem("reachpilot_sent_" + campaignId) || "[]")
+    );
+  } catch {
+    return new Set();
+  }
+}
+
+function savePreviouslySent(campaignId, sentSet) {
+  localStorage.setItem(
+    "reachpilot_sent_" + campaignId,
+    JSON.stringify([...sentSet])
+  );
+}
+
+async function sendCampaignEmail(account, lead, campaign, token) {
+  const subject = String(campaign.subject || "").replace(
+    /\{\{name\}\}/gi,
+    lead.name || ""
+  );
+
+  const body = String(campaign.body || "")
+    .replace(/\{\{name\}\}/gi, lead.name || "")
+    .replace(/\{\{company\}\}/gi, lead.company || "");
+
+  const response = await fetch(
+    `${SUPABASE_URL}/functions/v1/gmail-send`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        apikey: SUPABASE_PUBLISHABLE_KEY,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        account_id: account.id,
+        to: lead.email,
+        subject,
+        message: body
+      })
+    }
+  );
+
+  const result = await response.json();
+
+  if (!response.ok) {
+    throw new Error(result.error || `Could not send to ${lead.email}`);
+  }
+
+  return result;
+}
+
+async function startCampaignAutomation() {
+  if (automation.running) return;
+
+  updateAutomationCampaignSelector();
+
+  const campaignId = $("automation-campaign")?.value;
+  const campaign = campaigns.find(c => String(c.id) === campaignId);
+
+  const limit = Number($("emails-per-account")?.value);
+  const interval = Number($("send-interval")?.value);
+
+  if (!campaign) {
+    automationStatus("Choose a saved campaign first.", true);
+    return;
+  }
+
+  if (!gmailAccounts.length) {
+    automationStatus("Connect at least one Gmail account first.", true);
+    return;
+  }
+
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+    automationStatus("Enter an account limit between 1 and 100.", true);
+    return;
+  }
+
+  if (!Number.isInteger(interval) || interval < 30) {
+    automationStatus("The interval must be at least 30 seconds.", true);
+    return;
+  }
+
+  const recipients = leadsCache.filter(lead =>
+    lead.email &&
+    !["unsubscribed", "bounced", "do not contact"].includes(
+      String(lead.status || "").trim().toLowerCase()
+    )
+  );
+
+  if (!recipients.length) {
+    automationStatus("No eligible leads with email addresses were found.", true);
+    return;
+  }
+
+  const previouslySent = getPreviouslySent(campaign.id);
+  const pending = recipients.filter(
+    lead => !previouslySent.has(lead.email.toLowerCase())
+  );
+
+  if (!pending.length) {
+    automationStatus("All eligible leads have already received this campaign.");
+    return;
+  }
+
+  const capacity = gmailAccounts.length * limit;
+
+  if (pending.length > capacity) {
+    automationStatus(
+      `${pending.length} recipients are waiting, but your account limits allow ${capacity} in this run. Increase the limit only if it is within your providers' rules.`,
+      true
+    );
+    return;
+  }
+
+  const confirmed = confirm(
+    `Campaign: ${campaign.name}\n` +
+    `Recipients: ${pending.length}\n` +
+    `Connected accounts: ${gmailAccounts.length}\n` +
+    `Maximum per account: ${limit}\n` +
+    `Interval: ${interval} seconds\n\n` +
+    `Confirm that every recipient has agreed to receive these emails, and that unsubscribed or objecting contacts are excluded. Start sending?`
+  );
+
+  if (!confirmed) return;
+
+  const { data, error } = await db.auth.getSession();
+
+  if (error || !data.session?.access_token) {
+    automationStatus("Your session has expired. Please sign in again.", true);
+    return;
+  }
+
+  automation.running = true;
+  automation.paused = false;
+  automation.stopped = false;
+  automation.sent = 0;
+  automation.accountCounts = {};
+
+  gmailAccounts.forEach(account => {
+    automation.accountCounts[account.id] = 0;
+  });
+
+  const startButton = $("start-campaign-sending");
+  const pauseButton = $("pause-campaign-sending");
+
+  if (startButton) startButton.disabled = true;
+  if (pauseButton) {
+    pauseButton.disabled = false;
+    pauseButton.textContent = "Pause";
+  }
+
+  renderAutomationAccounts();
+
+  let accountIndex = 0;
+  let completed = 0;
+  let failure = null;
+
+  try {
+    for (const lead of pending) {
+      await waitWhilePaused();
+
+      if (automation.stopped) break;
+
+      // Find the next account that has not reached its configured limit.
+      let account = null;
+
+      for (let i = 0; i < gmailAccounts.length; i++) {
+        const candidate = gmailAccounts[accountIndex % gmailAccounts.length];
+        accountIndex++;
+
+        if (automation.accountCounts[candidate.id] < limit) {
+          account = candidate;
+          break;
+        }
+      }
+
+      if (!account) break;
+
+      try {
+        await sendCampaignEmail(
+          account,
+          lead,
+          campaign,
+          data.session.access_token
+        );
+
+        automation.accountCounts[account.id]++;
+        automation.sent++;
+        completed++;
+
+        previouslySent.add(lead.email.toLowerCase());
+        savePreviouslySent(campaign.id, previouslySent);
+
+        renderAutomationAccounts();
+
+        automationStatus(
+          `Sending: ${automation.sent} sent. ${pending.length - completed} remaining.`
+        );
+      } catch (err) {
+        failure = err.message;
+        break;
+      }
+
+      if (completed < pending.length && !automation.stopped) {
+        await automationWait(interval * 1000);
+      }
+    }
+  } finally {
+    automation.running = false;
+    automation.paused = false;
+
+    if (startButton) startButton.disabled = false;
+    if (pauseButton) {
+      pauseButton.disabled = true;
+      pauseButton.textContent = "Pause";
+    }
+
+    if (failure) {
+      automationStatus(
+        `${automation.sent} sent before an error: ${failure}`,
+        true
+      );
+    } else if (automation.stopped) {
+      automationStatus(`Sending stopped. ${automation.sent} emails sent.`);
+    } else {
+      automationStatus(
+        `Finished this run. ${automation.sent} emails sent.`
+      );
+    }
+
+    renderAutomationAccounts();
+  }
+}
+
+// Start
+$("start-campaign-sending")?.addEventListener(
+  "click",
+  startCampaignAutomation
+);
+
+// Pause / resume
+$("pause-campaign-sending")?.addEventListener("click", () => {
+  if (!automation.running) return;
+
+  automation.paused = !automation.paused;
+
+  $("pause-campaign-sending").textContent =
+    automation.paused ? "Resume" : "Pause";
+
+  automationStatus(
+    automation.paused ? "Sending paused." : "Sending resumed."
+  );
+});
+
+// Stop
+$("stop-campaign-sending")?.addEventListener("click", () => {
+  if (!automation.running) return;
+
+  automation.stopped = true;
+  automation.paused = false;
+  clearTimeout(automation.timer);
+
+  automationStatus("Stopping after the current email...");
+});
+
+// Refresh campaign selector when campaigns load.
+const previousRenderCloudItems = renderCloudItems;
+
+renderCloudItems = function () {
+  previousRenderCloudItems();
+  updateAutomationCampaignSelector();
+};
+
+// Refresh account status when accounts load.
+const previousRenderGmailAccounts = renderGmailAccounts;
+
+renderGmailAccounts = function () {
+  previousRenderGmailAccounts();
+  updateSendAccountOptions();
+  renderAutomationAccounts();
+  updateAutomationCampaignSelector();
+};
+
+// Initial setup
+updateAutomationCampaignSelector();
+renderAutomationAccounts();
+
