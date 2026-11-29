@@ -119,17 +119,48 @@
         <div id="template-list" class="item-list"><div class="empty-state">Sign in to load templates.</div></div>
       </section>
 
-      <section id="view-gmail" class="view hidden">
-        <div class="section-heading"><div><h2>Gmail accounts</h2><p class="muted">Manage the sender accounts you may connect to ReachPilot.</p></div></div>
-        <div class="section-card gmail-panel">
-          <div class="gmail-icon">✉</div><h3>Google connection is not configured</h3>
-          <p class="muted">The secure Gmail connection needs Google OAuth setup and server-side token handling. Do not enter or share your Gmail password here.</p>
-          <button id="gmail-connect" class="primary" type="button">Set up Gmail connection</button>
-          <p id="gmail-message" class="message" role="status"></p>
-          <p class="tiny muted">No Gmail account is connected and no email is being sent yet.</p>
-        </div>
-        <div class="section-card"><h3>Planned account controls</h3><ul class="plain-list"><li>Connect multiple Gmail accounts through Google sign-in</li><li>Show account connection and sending status</li><li>Respect Gmail sending limits and account safeguards</li><li>Support unsubscribe and suppression controls before campaigns can send</li></ul></div>
-      </section>
+     <section id="view-gmail" class="view hidden">
+  <div class="section-heading">
+    <div>
+      <h2>Gmail accounts</h2>
+      <p class="muted">Manage the sender accounts connected to ReachPilot.</p>
+    </div>
+  </div>
+
+  <div class="section-card gmail-panel">
+    <div class="gmail-icon">✉</div>
+
+    <h3>Connected Gmail accounts</h3>
+
+    <p class="muted">
+      Connect and manage your Gmail sender accounts securely through Google.
+    </p>
+
+    <button id="gmail-connect" class="primary" type="button">
+      Connect another Gmail account
+    </button>
+
+    <button id="gmail-refresh" class="secondary" type="button">
+      Refresh accounts
+    </button>
+
+    <p id="gmail-message" class="message" role="status"></p>
+
+    <div id="gmail-accounts-list" class="account-list">
+      <p class="muted">Loading connected accounts...</p>
+    </div>
+  </div>
+
+  <div class="section-card">
+    <h3>Account safeguards</h3>
+    <ul class="plain-list">
+      <li>Connect multiple Gmail accounts through Google sign-in</li>
+      <li>Show account connection status</li>
+      <li>Respect Gmail sending limits</li>
+      <li>Support unsubscribe and suppression controls before campaigns can send</li>
+    </ul>
+  </div>
+</section>
 
       <p id="global-message" class="message global-message" role="status"></p>
     </main>
